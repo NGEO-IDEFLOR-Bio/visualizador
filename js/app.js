@@ -1351,7 +1351,76 @@ function cleanProps(props) {
   return out;
 }
 
-async function downloadFiltered() {
+function escXml(s) {
+  return String(s ?? '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function kmlCoords(ring) {
+  return (ring || [])
+    .map((c) => (c.length >= 3 && c[2] != null ? `${c[0]},${c[1]},${c[2]}` : `${c[0]},${c[1]}`))
+    .join(' ');
+}
+
+function geometryToKml(geom) {
+  if (!geom) return '';
+  const c = geom.coordinates;
+  switch (geom.type) {
+    case 'Point':
+      return `<Point><coordinates>${kmlCoords([c])}</coordinates></Point>`;
+    case 'LineString':
+      return `<LineString><coordinates>${kmlCoords(c)}</coordinates></LineString>`;
+    case 'Polygon': {
+      const [outer, ...inners] = c || [];
+      if (!outer) return '';
+      const holes = inners
+        .map((r) => `<innerBoundaryIs><LinearRing><coordinates>${kmlCoords(r)}</coordinates></LinearRing></innerBoundaryIs>`)
+        .join('');
+      return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${kmlCoords(outer)}</coordinates></LinearRing></outerBoundaryIs>${holes}</Polygon>`;
+    }
+    case 'MultiPoint':
+      return `<MultiGeometry>${(c || []).map((pt) => geometryToKml({ type: 'Point', coordinates: pt })).join('')}</MultiGeometry>`;
+    case 'MultiLineString':
+      return `<MultiGeometry>${(c || []).map((line) => geometryToKml({ type: 'LineString', coordinates: line })).join('')}</MultiGeometry>`;
+    case 'MultiPolygon':
+      return `<MultiGeometry>${(c || []).map((poly) => geometryToKml({ type: 'Polygon', coordinates: poly })).join('')}</MultiGeometry>`;
+    case 'GeometryCollection':
+      return `<MultiGeometry>${(geom.geometries || []).map(geometryToKml).join('')}</MultiGeometry>`;
+    default:
+      return '';
+  }
+}
+
+function featureName(props, index) {
+  if (props) {
+    for (const key of ['nome', 'name', 'NOME', 'nm_uc', 'nm_mun', 'uc', 'titulo', 'label']) {
+      if (props[key] != null && String(props[key]).trim() !== '') return String(props[key]).trim();
+    }
+  }
+  return `Feição ${index + 1}`;
+}
+
+function toKML(fc, docName = 'Recorte') {
+  const placemarks = (fc.features || []).map((ft, idx) => {
+    const geomXml = geometryToKml(ft.geometry);
+    if (!geomXml) return '';
+    const props = ft.properties || {};
+    const dataXml = Object.entries(props)
+      .map(([k, v]) => `<Data name="${escXml(k)}"><value>${escXml(v == null ? '' : String(v))}</value></Data>`)
+      .join('');
+    const ext = dataXml ? `<ExtendedData>${dataXml}</ExtendedData>` : '';
+    return `<Placemark><name>${escXml(featureName(props, idx))}</name>${ext}${geomXml}</Placemark>`;
+  }).filter(Boolean).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>${escXml(docName)}</name>\n${placemarks}\n</Document>\n</kml>`;
+}
+
+async function downloadFiltered(format = 'geojson') {
   const f = state.filter;
   if (!f || state.busy) return;
 
@@ -1373,12 +1442,16 @@ async function downloadFiltered() {
     }
   }
 
-  const btn = $('#downloadBtn');
+  const isKml = format === 'kml';
+  const label = isKml ? 'KML' : 'GeoJSON';
+  const btn = $(isKml ? '#downloadKmlBtn' : '#downloadBtn');
+  const otherBtn = $(isKml ? '#downloadBtn' : '#downloadKmlBtn');
   const oldHtml = btn.innerHTML;
   state.busy = true;
   btn.disabled = true;
+  if (otherBtn) otherBtn.disabled = true;
   btn.textContent = 'Preparando…';
-  toast(`Preparando GeoJSON (${f.count.toLocaleString('pt-BR')} feições)…`);
+  toast(`Preparando ${label} (${f.count.toLocaleString('pt-BR')} feições)…`);
 
   try {
     const features = [];
@@ -1392,22 +1465,28 @@ async function downloadFiltered() {
     }
 
     const out = { type: 'FeatureCollection', features };
-    const blob = new Blob([JSON.stringify(out)], { type: 'application/geo+json' });
+    const slug = String(f.value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'recorte';
+    const content = isKml ? toKML(out, `${f.layerSlug} - ${f.value}`) : JSON.stringify(out);
+    const mime = isKml ? 'application/vnd.google-earth.kml+xml;charset=utf-8' : 'application/geo+json';
+    const ext = isKml ? 'kml' : 'geojson';
+
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${f.layerSlug}_${String(f.value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'recorte'}.geojson`;
+    a.download = `${f.layerSlug}_${slug}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
-    toast(`${features.length.toLocaleString('pt-BR')} feições exportadas.`);
+    toast(`${features.length.toLocaleString('pt-BR')} feições exportadas em ${label}.`);
   } catch (err) {
     console.error('[v2] download:', err);
-    toast(`Falha ao gerar o GeoJSON: ${err.message}`, 'error');
+    toast(`Falha ao gerar o ${label}: ${err.message}`, 'error');
   } finally {
     state.busy = false;
     btn.disabled = false;
+    if (otherBtn) otherBtn.disabled = false;
     btn.innerHTML = oldHtml;
   }
 }
@@ -1715,7 +1794,8 @@ function bindUI() {
   $('#filterValue').addEventListener('change', onFilterValueChange);
   $('#applyFilter').addEventListener('click', applyFilter);
   $('#clearFilter').addEventListener('click', clearFilter);
-  $('#downloadBtn').addEventListener('click', downloadFiltered);
+  $('#downloadBtn').addEventListener('click', () => downloadFiltered('geojson'));
+  $('#downloadKmlBtn').addEventListener('click', () => downloadFiltered('kml'));
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.menu-wrap')) closeBasemapMenu();

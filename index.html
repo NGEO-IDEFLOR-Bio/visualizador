@@ -131,10 +131,16 @@
             <strong id="filterCount">0</strong>
             <span>feições no recorte</span>
           </div>
-          <button id="downloadBtn" class="btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-            Baixar GeoJSON
-          </button>
+          <div class="row">
+            <button id="downloadBtn" class="btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              GeoJSON
+            </button>
+            <button id="downloadKmlBtn" class="btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              KML
+            </button>
+          </div>
           <p class="note">O download usa a geometria completa. O mapa usa uma versão simplificada para navegar rápido.</p>
         </div>
       </section>
@@ -187,7 +193,7 @@
       <ul class="about-list">
         <li><strong>Clique no mapa</strong> para consultar as feições do ponto.</li>
         <li><strong>Olho</strong> liga e desliga camadas; o botão de opacidade regula o preenchimento.</li>
-        <li><strong>Filtro</strong> isola feições por atributo e permite baixar o recorte em GeoJSON.</li>
+        <li><strong>Filtro</strong> isola feições por atributo e permite baixar o recorte em GeoJSON ou KML.</li>
         <li><strong>Subir</strong> aceita GeoJSON, KML e Shapefile (.zip), processados no navegador.</li>
       </ul>
       <button id="installBtn" class="btn primary install-btn" hidden>
